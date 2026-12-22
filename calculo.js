@@ -1,5 +1,5 @@
 /* calculo.js — todas las cuentas de la app, sin pantalla ni internet (se prueban con node).
- * Registros: {id, k, t, x?, ...}. k = mov | prod | lim | fijo | depto | rapido | correo | cfg. x = borrado. */
+ * Registros: {id, k, t, x?, ...}. k = mov | prod | lim | fijo | depto | rapido | correo | dia | cfg. x = borrado. */
 (function (raiz) {
   'use strict';
   const DIA = 86400000;
@@ -127,7 +127,7 @@
     if (hayDatos && libre < 0) al.push({ n: 3, txt: `Lo que tienen no cubre los pagos que faltan${faltaMeta ? ' y la meta de ahorro' : ''}: faltan ${S(-libre)}.`, ir: 'plan' });
     else if (cierre != null && cierre < 0) al.push({ n: 2, txt: `A este ritmo cierran el mes con ${S(-cierre)} menos de lo que necesitan.`, ir: 'plan' });
     for (const k of cats) if (k.lim) {
-      if (k.va > k.lim) al.push({ n: 3, txt: `${k.cat}: se pasaron del límite por ${S(k.va - k.lim)}.`, ir: 'plan' });
+      if (k.va > k.lim) al.push({ n: 3, txt: `${k.cat}: se pasaron del límite por ${S(k.va - k.lim)}.`, ir: 'gastos' });
       else if (k.uso >= 80) al.push({ n: 2, txt: `${k.cat}: ya usaron el ${k.uso}% del límite y quedan ${ci.quedan} días.`, ir: 'plan' });
       else if (k.final > k.lim) al.push({ n: 1, txt: `${k.cat}: a este ritmo se pasan del límite por ${S(k.final - k.lim)}.`, ir: 'plan' });
     }
@@ -138,13 +138,13 @@
       else if (d <= 3) al.push({ n: 1, txt: `${f.nombre}: pagar ${S(f.monto)} ${d === 0 ? 'hoy' : d === 1 ? 'mañana' : `en ${d} días`}.`, ir: 'plan' });
     }
     if (comprar.length) al.push({ n: 1, txt: `Por comprar: ${comprar.map(p => p.nombre).join(', ')}.`, ir: 'compras' });
-    if (correos.length) al.push({ n: 1, txt: `${correos.length} ${correos.length === 1 ? 'pago llegó' : 'pagos llegaron'} por correo y ${correos.length === 1 ? 'falta' : 'faltan'} revisar.`, ir: 'movs' });
+    if (correos.length) al.push({ n: 1, txt: `${correos.length} ${correos.length === 1 ? 'pago llegó' : 'pagos llegaron'} por correo y ${correos.length === 1 ? 'falta' : 'faltan'} revisar.`, ir: 'gastos' });
     if (hayDatos && mud.dias != null && mud.faltaMin > 0) {
       if (mud.dias === 0) al.push({ n: 3, txt: `Llegó la fecha de la mudanza y faltan ${S(mud.faltaMin)} como mínimo.`, ir: 'mudanza' });
       else if (mud.diaMin * ci.quedan > Math.max(0, libre + faltaMeta) && mud.dias >= ci.quedan) al.push({ n: 2, txt: `Para la mudanza toca separar ${S(mud.diaMin)} al día y hoy no alcanza.`, ir: 'mudanza' });
     }
     const ultima = movs.reduce((u, m) => m.fecha > u && m.fecha <= hoy ? m.fecha : u, '');
-    if (ultima && entre(ultima, hoy) >= 2) al.push({ n: 1, txt: `No anotan nada desde hace ${entre(ultima, hoy)} días. Sin eso, las cuentas no son reales.`, ir: 'hoy' });
+    if (ultima && entre(ultima, hoy) >= 2) al.push({ n: 1, txt: `No anotan nada desde hace ${entre(ultima, hoy)} días. Sin eso, las cuentas no son reales.`, ir: 'casa' });
     al.sort((a, b) => b.n - a.n);
 
     const co = [];
@@ -162,6 +162,63 @@
       gastoFinal, ingresoFinal, cierre, promedio: r2(suma(diario) / ci.van), ingPromedio: r2(suma(ingDiario) / ci.van), cats, prods, comprar, mud,
       salidas: salidas.length, menus: menus.length, correos, alertas: al, consejos: co, fijos, hayDatos };
   }
+
+  /* ---------- de quién viene cada ingreso ---------- */
+  const POR_CAT = { Sueldo: 'mama', 'Ingreso del día': 'papa', Alquiler: 'alquiler' };
+  const fuente = m => m.de || POR_CAT[m.cat] || 'otro';
+
+  function ingresos(rs, a, hoy) {
+    const ing = a.mes.filter(m => m.tipo === 'ingreso'), por = { mama: 0, papa: 0, alquiler: 0, otro: 0 };
+    ing.forEach(m => { por[fuente(m)] = r2(por[fuente(m)] + num(m.monto)); });
+    // Boleta: lo que gana, lo que le descuentan y lo que llega.
+    const fijoDe = f => a.fijos.find(x => x.tipo === 'ingreso' && fuente(x) === f);
+    const sueldo = fijoDe('mama'), alquiler = fijoDe('alquiler'), desc = a.fijos.filter(f => f.boleta);
+    const bruto = num(a.c.bruto), descTotal = suma(desc), neto = sueldo ? num(sueldo.monto) : 0;
+    const sinExplicar = bruto && neto ? r2(bruto - descTotal - neto) : 0;
+    // Día a día de papá, desde la primera vez que se anotó algo suyo.
+    const suyos = vivos(rs, 'mov').filter(m => m.tipo === 'ingreso' && fuente(m) === 'papa' && m.cat === 'Ingreso del día');
+    const primera = suyos.reduce((f, m) => !f || m.fecha < f ? m.fecha : f, '');
+    const libres = new Set(vivos(rs, 'dia').filter(d => d.libre).map(d => d.fecha)), dias = [];
+    for (let i = 0; i < a.ci.dias; i++) {
+      const f = mas(a.ci.desde, i), monto = suma(suyos.filter(m => m.fecha === f));
+      dias.push({ fecha: f, monto, libre: libres.has(f), futuro: f > hoy, falta: !!primera && f >= primera && f < hoy && !monto && !libres.has(f) });
+    }
+    const con = dias.filter(d => d.monto > 0);
+    return { por, total: a.totI, bruto, desc, descTotal, neto, sinExplicar, sueldo, alquiler, dias, trabajados: con.length,
+      promedio: con.length ? r2(suma(con) / con.length) : 0, mejor: con.reduce((m, d) => !m || d.monto > m.monto ? d : m, null),
+      faltan: dias.filter(d => d.falta), hoy: dias.find(d => d.fecha === hoy), paraPago: entre(hoy, mas(a.ci.hasta, 1)) };
+  }
+
+  /* Revisar gastos: cada uno dice si hacía falta o se podía evitar. */
+  function revision(a) {
+    const g = a.mes.filter(m => m.tipo === 'gasto' && !m.fijo);
+    return { faltan: g.filter(m => !m.rev), evitable: suma(g.filter(m => m.rev === 'no')), hechos: g.filter(m => m.rev).length, total: g.length };
+  }
+
+  /* De cada 10 soles que entran, ¿a dónde van? Reparte 10 monedas que siempre suman 10. */
+  function monedas(a) {
+    const base = Math.max(a.totI, r2(a.totG + a.ahorrado));
+    if (!base) return [];
+    let xs = a.cats.filter(k => k.va > 0).map(k => ({ que: k.cat, v: k.va }));
+    if (xs.length > 5) xs = [...xs.slice(0, 4), { que: 'Lo demás', v: suma(xs.slice(4), x => x.v) }];
+    if (a.ahorrado) xs.push({ que: 'Ahorro', v: a.ahorrado });
+    const queda = r2(base - a.totG - a.ahorrado);
+    if (queda > 0) xs.push({ que: 'Queda', v: queda });
+    xs.forEach(x => { x.ex = x.v / base * 10; x.n = Math.floor(x.ex + 1e-9); });
+    let resto = 10 - xs.reduce((s, x) => s + x.n, 0);
+    [...xs].sort((p, q) => (q.ex - q.n) - (p.ex - p.n)).forEach(x => { if (resto > 0) { x.n++; resto--; } });
+    return xs;
+  }
+
+  /* Las 12 ventanas de la casa: cuántas siguen encendidas. */
+  function ventanas(a) {
+    const total = a.totI + a.porCobrar;
+    if (!total) return null;
+    const n = Math.round(12 * Math.max(0, a.libre) / total);
+    return Math.min(12, a.libre > 0 ? Math.max(1, n) : 0);
+  }
+
+  const porDiaGasto = (a, hoy) => Array.from({ length: a.ci.dias }, (_, i) => { const f = mas(a.ci.desde, i); return { fecha: f, monto: suma(a.mes.filter(m => m.tipo === 'gasto' && m.fecha === f)), futuro: f > hoy }; });
 
   /* ¿Podemos salir a comer? */
   function salir(a, costo) {
@@ -189,6 +246,6 @@
     return cambiados;
   }
 
-  const api = { num, r2, local, mas, entre, ciclo, cfg, vivos, producto, saco, mudanza, depto, analisis, salir, unir, CFG };
+  const api = { num, r2, local, mas, entre, ciclo, cfg, vivos, producto, saco, mudanza, depto, analisis, salir, unir, fuente, ingresos, revision, monedas, ventanas, porDiaGasto, suma, CFG };
   if (typeof module !== 'undefined') module.exports = api; else raiz.Calc = api;
 })(typeof self !== 'undefined' ? self : this);

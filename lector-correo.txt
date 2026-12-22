@@ -1,0 +1,94 @@
+/**
+ * Lector de constancias del banco. Se instala UNA VEZ EN CADA GMAIL (el de mamá y el de papá).
+ * Solo mira correos de los bancos de BANCOS y manda a la hoja de la casa: monto, fecha, a quién y número de operación.
+ * No envía ni borra correos, no conoce claves del banco y no manda el texto del correo.
+ *
+ * 1. Rellena las tres líneas de abajo.   2. Ejecuta instalar().   3. Ejecuta probar() para ver qué entendió.
+ */
+const QUIEN = 'Mamá';            // 'Mamá' o 'Papá', igual que en la app
+const DIRECCION = '';            // la dirección /exec de la hoja de la casa
+const CLAVE_CASA = '';           // la clave de la casa
+
+const BANCOS = ['netinterbank.com.pe', 'yape.com.pe', 'yape.pe', 'bcp.com.pe', 'notificacionesbcp.com.pe', 'bbva.pe', 'bbva.com.pe', 'scotiabank.com.pe', 'bn.com.pe'];
+const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+
+function instalar() {
+  if (!DIRECCION || !CLAVE_CASA) throw new Error('Falta DIRECCION o CLAVE_CASA, arriba.');
+  if (!ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'leerCorreos'; })) {
+    ScriptApp.newTrigger('leerCorreos').timeBased().everyMinutes(30).create();
+  }
+  leerCorreos();
+}
+
+function desinstalar() { ScriptApp.getProjectTriggers().forEach(function (t) { ScriptApp.deleteTrigger(t); }); }
+
+/** Muestra qué correos del banco entendió. Los que digan NO sirven para enseñarle ese banco. */
+function probar() {
+  buscar_().forEach(function (id) {
+    const c = correo_(id), r = leer_(c);
+    console.log((r ? 'SÍ  ' + r.clase + ' S/ ' + r.monto + ' ' + r.destino : 'NO  ') + ' | ' + c.de + ' | ' + c.asunto);
+  });
+}
+
+function leerCorreos() {
+  const p = PropertiesService.getScriptProperties(), vistos = JSON.parse(p.getProperty('VISTOS') || '[]'), nuevos = [], ids = [];
+  buscar_().forEach(function (id) {
+    if (vistos.indexOf(id) >= 0) return;
+    ids.push(id);
+    const r = leer_(correo_(id));
+    if (r) nuevos.push(r);
+  });
+  if (nuevos.length) {
+    const resp = UrlFetchApp.fetch(DIRECCION, { method: 'post', contentType: 'text/plain', payload: JSON.stringify({ clave: CLAVE_CASA, desde: 1e15, cambios: nuevos }) });
+    const j = JSON.parse(resp.getContentText());
+    if (!j.ok) throw new Error('La hoja respondió: ' + j.error); // no se marcan como vistos: se reintenta en 30 minutos
+  }
+  p.setProperty('VISTOS', JSON.stringify(vistos.concat(ids).slice(-300)));
+}
+
+function buscar_() {
+  const q = '{' + BANCOS.map(function (b) { return 'from:' + b; }).join(' ') + '} newer_than:10d';
+  return (Gmail.Users.Messages.list('me', { q: q, maxResults: 60 }).messages || []).map(function (m) { return m.id; });
+}
+
+function correo_(id) {
+  const msg = Gmail.Users.Messages.get('me', id, { format: 'full' }), h = {};
+  (msg.payload.headers || []).forEach(function (x) { h[x.name.toLowerCase()] = x.value; });
+  let html = '';
+  (function baja(parte) {
+    if (!parte) return;
+    if (/^text\//.test(parte.mimeType || '') && parte.body && parte.body.data) {
+      const d = parte.body.data;
+      html += ' ' + Utilities.newBlob(typeof d === 'string' ? Utilities.base64DecodeWebSafe(d) : d).getDataAsString('UTF-8');
+    }
+    (parte.parts || []).forEach(baja);
+  })(msg.payload);
+  return { de: h.from || '', asunto: h.subject || '', cuerpo: html, llego: Number(msg.internalDate) };
+}
+
+function limpio_(html) {
+  const e = { nbsp: ' ', aacute: 'á', eacute: 'é', iacute: 'í', oacute: 'ó', uacute: 'ú', ntilde: 'ñ', Aacute: 'Á', Eacute: 'É', Iacute: 'Í', Oacute: 'Ó', Uacute: 'Ú', Ntilde: 'Ñ', amp: '&' };
+  return String(html).replace(/<(style|script)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ')
+    .replace(/&(\w+);/g, function (t, n) { return e[n] || t; }).replace(/[|*\s]+/g, ' ');
+}
+
+/** Interbank y Plin: formato comprobado. Los demás bancos: regla general, por comprobar con probar(). */
+function leer_(c) {
+  const dir = (c.de.match(/<([^>]+)>/) || [0, c.de])[1].trim().toLowerCase(), dom = dir.split('@')[1] || '';
+  if (!BANCOS.some(function (b) { return dom === b || dom.slice(-b.length - 1) === '.' + b; })) return null;
+  const t = limpio_(c.cuerpo);
+  const op = t.match(/(?:c[oó]digo|n[uú]mero|nro\.?|n[°º]\.?) de (?:la )?operaci[oó]n:? ?(\d{4,})/i);
+  const monto = t.match(/(?:monto y moneda|moneda y monto|monto(?: total)?|total|importe|yapeaste|recibiste|retiraste|pagaste)[^\d]{0,30}?S\/\.? ?([\d,]+\.\d{2})/i);
+  if (!op || !monto) return null;
+  let fecha = new Date(c.llego - 5 * 3600000).toISOString().slice(0, 10); // hora de Lima
+  const f = t.match(/(\d{1,2}) (?:de )?([A-Za-z]{3})[a-z]*\.? (?:de )?(\d{4})/i);
+  const m = f ? MESES.indexOf(f[2].toLowerCase().replace('set', 'sep')) : -1;
+  if (m >= 0) fecha = f[3] + '-' + ('0' + (m + 1)).slice(-2) + '-' + ('0' + f[1]).slice(-2);
+  const todo = c.asunto + ' ' + t.slice(0, Math.min(op.index, 300)); // sin el pie de página, que habla de retiros y abonos
+  const clase = /\bretir(o|aste)\b/i.test(todo) ? 'retiro' : /\b(recibiste|te (yape[oó]|pline[oó]|transfiri[oó]|deposit[oó])|abono|dep[oó]sito recibido)\b/i.test(todo) ? 'ingreso' : 'gasto';
+  const a = t.match(/(?:Destinatario|Comercio|Beneficiario|Enviado a|Empresa):? (.+?) (?:Destino|Moneda y monto|Monto|N[uú]mero|Fecha|C[oó]digo|Celular)/i);
+  return { id: 'correo:' + QUIEN + ':' + fecha + ':' + op[1], k: 'correo', t: 1, estado: 'pendiente', clase: clase, quien: QUIEN, fecha: fecha,
+    monto: Number(monto[1].replace(/,/g, '')), destino: a ? a[1].slice(0, 60) : { retiro: 'Retiro de efectivo', ingreso: 'Dinero recibido', gasto: 'Pago' }[clase],
+    medio: /plin/i.test(c.asunto) ? 'Plin' : /yape/i.test(dom + c.asunto) ? 'Yape' : 'Banco' };
+}
+if (typeof module !== 'undefined') module.exports = { leer_: leer_ };

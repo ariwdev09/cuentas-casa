@@ -6,7 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
-<meta name="theme-color" content="#0b5d46">
+<meta name="theme-color" content="#2c1c52">
 <title>Cuentas de casa</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icono.svg" type="image/svg+xml">
@@ -15,22 +15,19 @@
 </head>
 <body>
 <header>
-  <h1 id="titulo">Hoy</h1>
+  <h1 id="titulo">Casa</h1>
   <button id="estado" type="button" data-a="sincronizar" aria-live="polite"></button>
-  <button id="aj" type="button" data-ir="ajustes">Ajustes</button>
+  <button id="aj" type="button" data-ir="ajustes" aria-label="Ajustes"></button>
 </header>
 <main id="vista" tabindex="-1"></main>
-<nav aria-label="Secciones">
-  <button type="button" data-ir="hoy">Hoy</button>
-  <button type="button" data-ir="movs">Historial</button>
-  <button type="button" data-ir="compras">Compras</button>
-  <button type="button" data-ir="plan">Plan</button>
-  <button type="button" data-ir="mudanza">Mudanza</button>
-</nav>
+<nav aria-label="Secciones"></nav>
+<button id="mas" type="button" data-a="anotar"></button>
+<dialog id="hoja" aria-label="Anotar"><form id="anotar" novalidate></form></dialog>
 <dialog id="dlg"><form method="dialog" id="dlgf" novalidate></form></dialog>
 <div id="aviso" role="status"></div>
 <noscript>Esta página necesita JavaScript para hacer las cuentas.</noscript>
 <script src="calculo.js"></script>
+<script src="dibujos.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

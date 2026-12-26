@@ -36,7 +36,7 @@
   addEventListener('storage', e => { if (e.key === 'casa.datos') { C.unir(datos, Object.values(lee('datos', {}))); lee('pend', []).forEach(i => pend.add(i)); if (!escribiendo()) pintar(); } });
 
   /* ---------- sincronización ---------- */
-  let ocupado = false, falla = '', reloj;
+  let ocupado = false, falla = '', reloj, completo = true, porPintar = false;
   const programar = (ms = 1200) => { clearTimeout(reloj); reloj = setTimeout(sincronizar, ms); };
   const urlValida = u => /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(u) || (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && u.startsWith(location.origin + '/'));
   async function sincronizar(aviso) {
@@ -46,23 +46,26 @@
     let sigue = false;
     try {
       const env = [...pend].slice(0, 300).map(i => datos[i]).filter(Boolean);
-      const corte = AbortSignal.timeout ? AbortSignal.timeout(40000) : undefined;
-      const r = await fetch(red.u, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ clave: red.c, desde: red.orden || 0, cambios: env }), signal: corte });
+      // Al abrir se baja todo: si alguien borró filas en la hoja, el número de orden se repite y «solo lo nuevo» dejaría gastos sin llegar.
+      const todo = completo, corte = AbortSignal.timeout ? AbortSignal.timeout(40000) : undefined;
+      const r = await fetch(red.u, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ clave: red.c, desde: todo ? 0 : red.orden || 0, cambios: env }), signal: corte });
       const j = await r.json();
       if (!j.ok) throw Object.assign(new Error(j.error), { clave: j.error === 'sin permiso' });
       env.forEach(x => { if (datos[x.id] && datos[x.id].t === x.t) pend.delete(x.id); });
       C.unir(datos, j.cambios || []).forEach(i => pend.delete(i));
-      if (persistir()) { red.orden = j.orden; pon('red', red); }
+      if (persistir()) { completo = j.orden < (red.orden || 0) && !todo; red.orden = j.orden; pon('red', red); }
       if (Array.isArray(j.planes)) { planes = j.planes; pon('planes', planes); }
       ultima = Date.now(); pon('ultima', ultima); falla = '';
-      sigue = pend.size > 0;
+      sigue = pend.size > 0 || completo;
       if (aviso === true) avisar('Todo al día');
     } catch (e) { falla = e.clave ? 'clave' : 'red'; if (aviso === true) avisar(e.clave ? 'La clave de la casa ya no sirve. Conecta otra vez en Ajustes.' : 'No se pudo conectar. Lo anotado está guardado aquí.'); }
     ocupado = false;
-    if (!escribiendo()) pintar(); else estado();
+    if (!escribiendo()) pintar(); else { porPintar = true; estado(); }
     if (sigue) programar(300);
   }
   const escribiendo = () => $('#dlg').open || $('#hoja').open || (document.activeElement && /INPUT|SELECT/.test(document.activeElement.tagName));
+  // Lo que llegó mientras alguien escribía se muestra apenas termina.
+  document.addEventListener('focusout', () => setTimeout(() => { if (porPintar && !escribiendo()) pintar(); }, 250));
   function estado() {
     const b = $('#estado'), n = pend.size;
     b.className = !red || falla || n ? 'mal' : '';
@@ -108,7 +111,7 @@
   }
 
   /* ---------- pantallas ---------- */
-  let ver = 'casa', sub = 'mes', nuevo = { tipo: 'gasto', cat: 'Comida' }, filtro = { quien: '', cat: '' }, salida = '', real = '', luego = lee('luego', ''), sg = 'resumen', pf = { per: 'mes', mom: '', cat: 'Comida', abierto: '' }, busca = '', A, G, V = null, Vantes = 0;
+  let ver = 'casa', sub = 'mes', nuevo = { tipo: 'gasto', cat: 'Comida' }, filtro = { quien: '', cat: '', per: '' }, salida = '', real = '', luego = lee('luego', ''), sg = 'resumen', pf = { per: 'mes', mom: '', cat: 'Comida', abierto: '' }, busca = '', A, G, V = null, Vantes = 0;
   const { icono } = Dib, NAV = { casa: 'Casa', ingresos: 'Ingresos', gastos: 'Gastos', compras: 'Compras', plan: 'Plan' };
   const F = { mama: ['Mamá', 'Sueldo'], papa: ['Papá', 'Ingreso del día'], alquiler: ['Primer piso', 'Alquiler'], otro: ['Otros', 'Otros ingresos'] };
   const clave = q => q === 'Mamá' ? 'mama' : q === 'Papá' ? 'papa' : 'otro';
@@ -209,7 +212,7 @@
 
   const P = {
     casa() {
-      const sinIng = !A.totI && !A.porCobrar, neg = A.libre < 0, rap = C.vivos(lista(), 'rapido'), ult = orden(A.mes).slice(0, 4), pl = planes.filter(p => p.fecha >= C.local());
+      const sinIng = !A.totI && !A.porCobrar, neg = A.libre < 0, rap = C.vivos(lista(), 'rapido'), ult = orden(C.vivos(lista(), 'mov')).slice(0, 4), pl = planes.filter(p => p.fecha >= C.local());
       return `<section class="hoja hero ancho${!sinIng && neg ? ' mal' : ''}">${Dib.casa(V, Vantes, new Date().getHours())}<div>${sinIng ? '<h2>Anoten primero el dinero que entra</h2><p class="nota">Las ventanas se encienden con los ingresos y se apagan con los gastos.</p>'
         : `<p>${neg ? 'Faltan para cubrir el mes' : 'Hoy pueden gastar hasta'}</p>${cuenta('hero', neg ? -A.libre : A.porDia)}<p class="nota">${neg ? `Contando pagos pendientes${A.faltaMeta ? ' y la meta de ahorro' : ''}.` : `Ventanas encendidas: el dinero libre que queda, ${S(A.libre)} para ${A.ci.quedan} ${A.ci.quedan === 1 ? 'día' : 'días'}.`}</p>`}</div></section>
       <div class="pila">${toca()}${pasos()}${rap.length ? `<section class="hoja"><h2>Anotar de un toque</h2><div class="chips">${rap.map(r => `<button type="button" data-a="rapido" data-id="${esc(r.id)}">${icono(r.cat)}${esc(r.nombre)} · ${S(r.monto)}</button>`).join('')}</div></section>` : ''}${trio()}</div>
@@ -230,18 +233,19 @@
       <div class="pila"><section class="hoja"><div class="cab"><span class="av papa">P</span><div><h2>Papá</h2><p class="nota">Lo que trae cada día</p></div></div><span class="gigante">${S(G.por.papa)}</span>
         ${G.hoy && !G.hoy.monto && !G.hoy.libre ? formPapa() : ''}${columnas('papa', G.dias, 'papa', 'Papá')}<div class="cifras mt"><div>Días con ingreso<b>${G.trabajados}</b></div><div>Promedio por día<b>${S(G.promedio)}</b></div><div>Mejor día<b>${G.mejor ? S(G.mejor.monto) : '—'}</b></div></div>
         ${G.faltan.length ? `<h3 class="mt">Días sin anotar</h3><div class="chips">${G.faltan.slice(-6).map(d => `<button data-a="diaPapa" data-f1="${d.fecha}">${diaS(d.fecha)}</button>`).join('')}</div>` : ''}</section>
-      ${xs.length ? `<section class="hoja"><h2>Todos los ingresos</h2>${porDias(xs.slice(0, 100))}</section>` : ''}</div>`;
+      ${xs.length ? `<section class="hoja"><h2>Todos los ingresos</h2>${porDias(xs.slice(0, 100))}</section>` : ''}${(v => v.length ? `<section class="hoja"><h2>Ingresos de meses anteriores</h2>${porDias(v.slice(0, 60))}</section>` : '')(orden(C.vivos(lista(), 'mov').filter(m => m.tipo === 'ingreso' && m.fecha < A.ci.desde)))}</div>`;
     },
     gastos() {
       const tabs = `<div class="seg ancho" role="group" aria-label="Ver">${[['resumen', 'Resumen'], ['productos', 'Qué compramos']].map(([k, n]) => `<button data-a="sg" data-v="${k}" aria-pressed="${sg === k}">${n}</button>`).join('')}</div>`;
       if (sg === 'productos') return tabs + productos();
       const b = Prod.nombre(busca).toLowerCase(), halla = m => !busca || [titulo(m), m.nota, m.tienda, ...Prod.renglones(m).map(i => i.n)].join(' ').toLowerCase().includes(b) || [m.nota, m.tienda].join(' ').toLowerCase().includes(busca.toLowerCase());
-      const xs = orden(A.mes.filter(m => m.tipo !== 'ingreso' && (!filtro.quien || m.quien === filtro.quien) && (!filtro.cat || m.cat === filtro.cat) && halla(m))), rev = C.revision(A), mx = Math.max(1, ...A.cats.map(k => k.va));
-      return tabs + `<section class="hoja ancho"><p class="nota">Gastado del ${fch(A.ci.desde)} al ${fch(A.ci.hasta)}</p><span class="gigante">${cuenta('gas', A.totG)}</span><p class="nota">${A.totI ? `De ${S(A.totI)} que entraron` : 'Todavía no hay ingresos anotados'}${rev.evitable ? ` · ${S(rev.evitable)} se podían evitar` : ''}</p>${columnas('gastos', C.porDiaGasto(A, C.local()), '', 'Gastos por día')}</section>
+      const xs = orden((filtro.per ? C.vivos(lista(), 'mov').filter(m => filtro.per === 'todo' || m.fecha < A.ci.desde) : A.mes).filter(m => m.tipo !== 'ingreso' && (!filtro.quien || m.quien === filtro.quien) && (!filtro.cat || m.cat === filtro.cat) && halla(m))), rev = C.revision(A), mx = Math.max(1, ...A.cats.map(k => k.va));
+      const viejos = C.vivos(lista(), 'mov').filter(m => m.tipo === 'gasto' && m.fecha < A.ci.desde);
+      return tabs + `<section class="hoja ancho"><p class="nota">Gastado del ${fch(A.ci.desde)} al ${fch(A.ci.hasta)}</p><span class="gigante">${cuenta('gas', A.totG)}</span><p class="nota">${A.totI ? `De ${S(A.totI)} que entraron` : 'Todavía no hay ingresos anotados'}${rev.evitable ? ` · ${S(rev.evitable)} se podían evitar` : ''}</p>${columnas('gastos', C.porDiaGasto(A, C.local()), '', 'Gastos por día')}${viejos.length ? `<p class="nota mt">Aparte hay ${viejos.length} ${viejos.length === 1 ? 'gasto' : 'gastos'} por ${S(C.suma(viejos))} con fecha anterior al ${fch(A.ci.desde)}: son de otro mes de pago.</p><div class="bot"><button data-a="viejos">${filtro.per === 'antes' ? 'Volver a este mes' : 'Ver los anteriores'}</button></div>` : ''}</section>
       <div class="pila">${correosDe(A.correos)}
         ${rev.faltan.length ? revisar(rev) : ''}
         <section class="hoja"><h2>En qué se va</h2><p class="nota">Toca una categoría para ver sus gastos</p>${A.cats.length ? `<div class="mt">${A.cats.map(k => `<button class="cat" data-a="filtraCat" data-v="${esc(k.cat)}" aria-pressed="${filtro.cat === k.cat}">${gi(k.cat)}<span>${esc(k.cat)}${k.lim ? `<br><span class="nota">${k.uso}% del límite de ${S(k.lim)}</span>` : ''}</span><span class="m">${S(k.va)}</span>${riel(k.lim ? k.uso : k.va / mx * 100, k.uso > 100 ? 'n3' : k.uso >= 80 ? 'n2' : '')}</button>`).join('')}</div>` : '<p class="mt">Todavía no hay gastos. Usen el botón Anotar.</p>'}<div class="bot"><button data-a="limite">Poner límites</button></div></section>${monedas()}</div>
-      <div class="pila"><section class="hoja"><h2>Todos los gastos y ahorros</h2><form id="buscar"><div class="linea"><input name="b" type="search" enterkeyhint="search" autocomplete="off" placeholder="leche, taxi…" aria-label="Buscar un gasto" value="${esc(busca)}"><button type="submit">Buscar</button></div></form><div class="dos"><label>Quién<select data-f="quien">${opc([['', 'Todos'], ...quienes()], filtro.quien)}</select></label><label>Categoría<select data-f="cat">${opc([['', 'Todas'], ...GASTO, ...AHORRO], filtro.cat)}</select></label></div>${xs.length ? porDias(xs.slice(0, 300)) : '<p class="nota mt">No hay nada con ese filtro.</p>'}</section></div>`;
+      <div class="pila"><section class="hoja"><h2 id="todos">Todos los gastos y ahorros</h2><form id="buscar"><div class="linea"><input name="b" type="search" enterkeyhint="search" autocomplete="off" placeholder="leche, taxi…" aria-label="Buscar un gasto" value="${esc(busca)}"><button type="submit">Buscar</button></div></form><label>Cuándo<select data-f="per">${opc([['', 'Este mes de pago'], ['antes', 'Meses anteriores'], ['todo', 'Todo']], filtro.per)}</select></label><div class="dos"><label>Quién<select data-f="quien">${opc([['', 'Todos'], ...quienes()], filtro.quien)}</select></label><label>Categoría<select data-f="cat">${opc([['', 'Todas'], ...GASTO, ...AHORRO], filtro.cat)}</select></label></div>${xs.length ? porDias(xs.slice(0, 300)) : '<p class="nota mt">No hay nada con ese filtro.</p>'}</section></div>`;
     },
     compras() {
       const ps = A.prods.slice().sort((a, b) => (a.dias ?? 999) - (b.dias ?? 999));
@@ -256,7 +260,7 @@
     ajustes() {
       const c = A.c, r = C.vivos(lista(), 'rapido'), cor = q => C.vivos(lista(), 'correo').filter(m => m.quien === q).reduce((f, m) => m.fecha > f ? m.fecha : f, '');
       return `<div class="pila"><section class="hoja"><h2>¿Quién usa este equipo?</h2><div class="pers mt">${quienes().map(q => `<button data-a="soy" data-v="${esc(q)}" aria-pressed="${q === yo}">${av(q)}${esc(q)}</button>`).join('')}</div></section>
-      <section class="hoja"><h2>Compartir entre celulares</h2><p class="nota">${red ? `Conectado.${ultima ? ' Última vez: ' + new Date(ultima).toLocaleString('es-PE', { dateStyle: 'short', timeStyle: 'short' }) : ''}` : 'Ahora los datos viven solo en este equipo. Para que los tres vean lo mismo, conéctenlo con la hoja de Google.'}</p><div class="bot"><button class="${red ? '' : 'si'}" data-a="conectar">${red ? 'Cambiar conexión' : 'Conectar'}</button>${red ? '<button data-a="enlace">Copiar enlace para la familia</button>' : ''}</div></section>
+      <section class="hoja"><h2>Compartir entre celulares</h2><p class="nota">${red ? `Conectado.${ultima ? ' Última vez: ' + new Date(ultima).toLocaleString('es-PE', { dateStyle: 'short', timeStyle: 'short' }) : ''}. En este equipo hay ${(n => `${n} ${n === 1 ? 'movimiento' : 'movimientos'}`)(C.vivos(lista(), 'mov').length)}.` : 'Ahora los datos viven solo en este equipo. Para que los tres vean lo mismo, conéctenlo con la hoja de Google.'}</p><div class="bot"><button class="${red ? '' : 'si'}" data-a="conectar">${red ? 'Cambiar conexión' : 'Conectar'}</button>${red ? '<button data-a="bajarTodo">Volver a bajar todo</button><button data-a="enlace">Copiar enlace para la familia</button>' : ''}</div></section>
       <section class="hoja">${cab('correo', 'Gmail de mamá y papá', 'Lee solo las constancias del banco. No envía correos ni mueve dinero')}<ul>${['Mamá', 'Papá'].map(q => `<li>${av(q)}<div><h3>${q}</h3><span class="nota">${cor(q) ? 'Último pago leído: ' + fch(cor(q)) : 'Todavía no llegó ningún pago'}</span></div><button data-a="lector" data-v="${q}">Copiar lector</button></li>`).join('')}</ul><p class="nota mt">${red ? 'El lector copiado ya lleva la clave de la casa: pégalo solo en el Apps Script de esa persona.' : 'Primero conecten la hoja de Google.'}</p><div class="bot"><button data-a="permisos">Copiar permisos</button></div></section></div>
       <div class="pila"><section class="hoja"><h2>La casa</h2><p class="nota">El mes empieza el día ${esc(c.dia)} · Meta de ahorro ${S(c.meta)} · Tope de salidas a comer: ${esc(c.salidas)}</p><div class="bot"><button data-a="casa">Cambiar</button></div></section>
       <section class="hoja"><h2>Botones de un toque</h2>${r.length ? `<ul>${r.map(x => `<li>${gi(x.cat)}<div>${esc(x.nombre)} · ${S(x.monto)}</div><button data-a="rapidoEd" data-id="${esc(x.id)}">Editar</button></li>`).join('')}</ul>` : ''}<div class="bot"><button data-a="rapidoEd">Agregar botón</button></div></section>
@@ -296,6 +300,7 @@
     });
   }
   function pintar(entra) {
+    porPintar = false;
     A = C.analisis(lista(), C.local()); G = C.ingresos(lista(), A, C.local());
     V = C.ventanas(A);
     const v = $('#vista');
@@ -306,7 +311,7 @@
     estado();
     if (navigator.setAppBadge) { const n = A.correos.length + (A.descubierto >= 1 ? 1 : 0); (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {}); }
   }
-  function ir(a) { ver = P[a] ? a : 'casa'; pintar(true); scrollTo(0, 0); $('#vista').focus({ preventScroll: true }); }
+  function ir(a) { filtro.per = ''; ver = P[a] ? a : 'casa'; pintar(true); scrollTo(0, 0); $('#vista').focus({ preventScroll: true }); }
 
   /* ---------- anotar ---------- */
   const PR = Prod, conCant = c => /^(Comida|Comer fuera|Casa y servicios)$/.test(c), comidas = c => /^(Comida|Comer fuera)$/.test(c);
@@ -396,7 +401,7 @@
   }
   /* Un sueldo o alquiler anotado a mano cumple el fijo del mes: así no se espera dos veces. */
   function atar(o) { const f = o.tipo === 'ingreso' && /^(Sueldo|Alquiler)$/.test(o.cat) && o.fecha >= A.ci.desde && pendDe(o.cat); return f ? { ...o, id: `mov:${f.id}:${A.ci.desde}`, fijo: f.id } : o; }
-  function anotado(o) { const m = mov(atar(o)); if (!guardar(m)) return false; moneda(m.tipo === 'gasto'); avisar(`${S(m.monto)} en ${titulo(m)}: anotado`, () => borrar(m.id)); return true; }
+  function anotado(o) { const m = mov(atar(o)); if (!guardar(m)) return false; moneda(m.tipo === 'gasto'); avisar(`${S(m.monto)} en ${titulo(m)}: anotado${m.fecha < A.ci.desde ? ` con fecha ${fch(m.fecha)}, en el mes de pago anterior` : ''}`, () => borrar(m.id)); return true; }
   const buenMonto = t => /^\d+([.,]\d{1,2})?$/.test(t.trim()) && C.num(t) > 0;
 
   const mov = o => ({ id: uid('mov'), k: 'mov', creado: Date.now(), quien: yo, fecha: C.local(), ...o });
@@ -418,6 +423,8 @@
     soy(b) { yo = b.dataset.v; pon('yo', yo); pintar(); avisar('Listo: ' + yo); },
     sub(b) { sub = b.dataset.v; pintar(true); },
     verMud() { sub = 'mudanza'; ir('plan'); },
+    viejos() { filtro.per = filtro.per === 'antes' ? '' : 'antes'; pintar(); if (filtro.per) $('#todos').scrollIntoView({ block: 'center' }); },
+    bajarTodo() { completo = true; sincronizar(true); },
     filtraCat(b) { filtro.cat = filtro.cat === b.dataset.v ? '' : b.dataset.v; pintar(); },
     rev(b) { guardar({ ...datos[b.dataset.id], rev: b.dataset.v, revPor: yo }); },
     noTrabajo(b) { const f = b.dataset.f1; guardar({ id: 'dia:' + f, k: 'dia', fecha: f, libre: true }); avisar(diaS(f) + ': no trabajó', () => borrar('dia:' + f)); },

@@ -26,6 +26,7 @@
     Emergencias: '<path d="M12 3 4 6v6c0 5 4 8 8 9 4-1 8-4 8-9V6z"/><path d="M12 8v4M12 16h.01"/>',
     'Otra meta': '<path d="M5 21V4h13l-3 4 3 4H5"/>'
   };
+  I.foto = '<path d="M3 8h4l2-3h6l2 3h4v12H3z"/><circle cx="12" cy="13" r="4"/>'; I['Dinero de antes'] = I.compras; I['Préstamo'] = I.Deudas;
   I['Lo demás'] = I.Otros; I.Ahorro = I.Emergencias.replace('M12 8v4M12 16h.01', 'm9 12 2 2 4-4'); I.Queda = I['Otros ingresos'];
   const icono = n => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${I[n] || I.Otros}</svg>`;
 

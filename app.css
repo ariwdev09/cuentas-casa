@@ -78,6 +78,13 @@ dialog{border:0;border-radius:24px;padding:1.2rem;width:min(540px,calc(100vw - 1
 .tejas{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.5rem;margin-top:.6rem}.tejas button{display:grid;justify-items:center;align-content:center;gap:.2rem;padding:.6rem .2rem;font-size:.8rem;line-height:1.15;min-height:68px}
 .pers{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.4rem}.pers button{display:flex;align-items:center;gap:.4rem;border-radius:99px;padding:.2rem .9rem .2rem .25rem}.pers .av{width:38px;height:38px;font-size:.9rem}
 #hoja .fin{display:grid;grid-template-columns:auto 1fr;gap:.6rem;margin:.4rem -1.2rem -1.2rem;padding:.8rem 1.2rem calc(.9rem + env(safe-area-inset-bottom));position:sticky;bottom:-1.2rem;background:var(--hoja);box-shadow:0 -6px 14px #2c1c5214}
+#hoja .fin .err{grid-column:1/-1;margin:0}#hoja .fin.con{grid-template-columns:minmax(0,1.15fr) auto minmax(0,1.2fr);align-items:end}#hoja .tot{margin:0;font-weight:700;color:var(--tinta)}#hoja .tot input{font-size:1.35rem;font-weight:800;margin-top:.1rem}#hoja .fin button{padding:.4rem .6rem;min-height:52px}
+.tejas.chicas button{min-height:58px;padding:.35rem .1rem;font-size:.78rem}.momentos button{font-size:clamp(.74rem,3.6vw,.95rem)}
+#sug button{border-color:var(--uva);color:var(--uva);background:var(--uva-c);padding:.3rem .85rem .3rem .5rem}#sug .ic{width:18px;height:18px}#q{font-size:1.15rem}
+li.fila{display:block;background:#f8f6fc;border:0;border-radius:16px;padding:.7rem .8rem;margin-top:.6rem;animation:sube .25s both}.f1{display:flex;align-items:center;gap:.5rem}.f1 h3{flex:1}.f1 select{width:auto;max-width:46%;min-height:44px;margin:0;padding:.2rem .4rem;font-size:.85rem}
+.f2{display:grid;grid-template-columns:.8fr 1.1fr 1.1fr;gap:.5rem}.f2.solo{grid-template-columns:1fr}.f2 label{margin-top:.3rem;font-size:.8rem}.f2 input,.f2 select{min-height:48px;padding:.3rem .5rem}.f2 .pre{font-weight:800;font-size:1.15rem}
+label.fila1{display:flex;align-items:center;gap:.6rem;color:var(--tinta);min-height:48px}label.fila1 input{width:26px;height:26px;min-height:0;margin:0;flex:none;accent-color:var(--uva)}
+.bot .ic{vertical-align:-6px;margin-right:.2rem}.det{background:#f8f6fc;border-radius:16px;padding:.9rem;margin:.2rem 0 .8rem}.cat[aria-expanded=true]{font-weight:700}
 /* navegación */
 nav{position:fixed;inset:auto 0 0;z-index:3;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:var(--hoja);box-shadow:0 -4px 20px #2c1c521f;padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
 nav button{border:0;padding:.2rem 0;font-size:clamp(.72rem,3.5vw,.84rem);min-height:58px;color:var(--suave);background:none;display:grid;justify-items:center;align-content:center;gap:1px}
@@ -90,7 +97,7 @@ nav button[aria-current=page]{color:var(--uva);font-weight:800}nav .ic{width:46p
 .entra .hoja{animation:sube .45s cubic-bezier(.2,.8,.2,1) both}.entra .pila>*:nth-child(2){animation-delay:.06s}.entra .pila>*:nth-child(3){animation-delay:.12s}.entra .pila>*:nth-child(n+4){animation-delay:.18s}
 .entra .barra i,.entra .riel i{animation:ancho .8s .2s cubic-bezier(.2,.8,.2,1) both}.entra .dias i{animation:alto .6s .2s cubic-bezier(.2,.8,.2,1) both}.entra .mon{animation:cae .5s .2s both}
 .entra .mon:nth-child(2n){animation-delay:.3s}.entra .mon:nth-child(3n){animation-delay:.4s}
-dialog[open]{animation:sube .3s cubic-bezier(.2,.8,.2,1)}
+li.fila+li.fila{animation:none}dialog[open]{animation:sube .3s cubic-bezier(.2,.8,.2,1)}
 @keyframes sube{from{opacity:0;transform:translateY(22px)}}@keyframes ancho{from{transform:scaleX(0)}}@keyframes alto{from{transform:scaleY(0)}}@keyframes cae{from{opacity:0;transform:translateY(-40px)}70%{transform:translateY(4px)}}
 @media(max-width:599px){#hoja,#dlg{margin:auto 0 0;width:100%;max-width:none;border-radius:24px 24px 0 0}}
 @media(min-width:900px){
